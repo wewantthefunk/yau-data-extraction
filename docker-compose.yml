@@ -1,0 +1,12 @@
+services:
+  yau:
+    build:
+      context: .
+      target: base
+    image: yau-sync:latest
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./data:/data
+    restart: "no"

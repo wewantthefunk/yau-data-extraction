@@ -1,0 +1,8 @@
+.venv/
+.git/
+**/__pycache__/
+*.egg-info/
+.env
+tokens.json
+data/
+*.tmp

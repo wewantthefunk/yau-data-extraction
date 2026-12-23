@@ -1,0 +1,13 @@
+# yau-sync schedule (Eastern time). Install with:  crontab -l | cat - deploy/yau-sync.cron | crontab -
+# Adjust the path if the project lives elsewhere. Output goes to data/cron.log.
+CRON_TZ=America/New_York
+YAU=/home/christian/projects/python/yau-sync
+
+# Nightly export + Sheets update at 3:05am. Side-by-side copy tabs until you add --live.
+5 3 * * *    cd $YAU && docker compose run --rm -T yau sync >> data/cron.log 2>&1
+
+# Keep the YAU session alive: the refresh token lasts 48h and renews on every refresh.
+17 */6 * * * cd $YAU && docker compose run --rm -T yau refresh >> data/cron.log 2>&1
+
+# Yearly fall move-up list (Tots children reaching their top age by Dec 31) at 4:05am on May 1.
+5 4 1 5 *    cd $YAU && docker compose run --rm -T yau fall-moveups >> data/cron.log 2>&1
