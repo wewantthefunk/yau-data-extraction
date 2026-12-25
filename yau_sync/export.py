@@ -6,7 +6,7 @@ import json
 import os
 import stat
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ class Snapshot:
     events: list[dict[str, Any]]
     registrations: list[dict[str, Any]]
     orders: list[dict[str, Any]]
+    territory: dict[str, Any] = field(default_factory=dict)  # see fetch_territory
 
     def counts(self) -> dict[str, int]:
         return {"events": len(self.events), "registrations": len(self.registrations), "orders": len(self.orders)}
@@ -46,21 +47,37 @@ def fetch_orders(client: YauClient, since: date | None = None) -> list[dict]:
                                 "orderSearch", page_size=PAGE_SIZE))
 
 
+def fetch_territory(client: YauClient, events: list[dict]) -> dict[str, Any]:
+    """What YAU uses to decide in/out of territory, besides the marks on each location:
+    {"territories": [{id, franchisorId, zipcodes: [..]}], "defaults": {franchisorId: territoryId}}."""
+    out: dict[str, Any] = {"territories": [], "defaults": {}}
+    for fid in sorted({(e.get("franchise") or {}).get("id") for e in events} - {None}):
+        terr = client.query("franchiseTerritories", queries.FRANCHISE_TERRITORIES, {"franchiseId": fid})
+        for t in terr["franchiseTerritories"] or []:
+            out["territories"].append({**t, "zipcodes": [z["zipcode"] for z in t.get("zipcodes") or []]})
+        fr = client.query("franchise", queries.FRANCHISE_SETTINGS, {"id": fid})["franchise"] or {}
+        owner = (fr.get("parentFranchise") or {}) if fr.get("parentFranchiseId") else fr
+        out["defaults"].update((owner.get("settings") or {}).get("defaultOutOfTerritoryMap") or {})
+    return out
+
+
 def take_snapshot(client: YauClient, orders_since: date | None = None) -> Snapshot:
+    events = fetch_events(client)
     return Snapshot(
         taken_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        events=fetch_events(client),
+        events=events,
         registrations=fetch_registrations(client),
         orders=fetch_orders(client, orders_since),
+        territory=fetch_territory(client, events),
     )
 
 
 def save_snapshot(snap: Snapshot, root: Path) -> Path:
-    """Write <root>/<YYYY-MM-DD>/{events,registrations,orders}.json, owner-only (contains parent contacts)."""
+    """Write <root>/<YYYY-MM-DD>/{events,registrations,orders,territory}.json, owner-only (contains parent contacts)."""
     day = root / snap.taken_at[:10]
     day.mkdir(parents=True, exist_ok=True)
     os.chmod(day, stat.S_IRWXU)
-    for name in ("events", "registrations", "orders"):
+    for name in ("events", "registrations", "orders", "territory"):
         path = day / f"{name}.json"
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"taken_at": snap.taken_at, "results": getattr(snap, name)}, indent=1))

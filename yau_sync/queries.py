@@ -15,8 +15,12 @@ query eventsQuery($input: EventSearchInput, $paging: PagingInput) {
       ageFrom ageTo ageFromMonths ageToMonths ageRangeLabel
       weekdays startDate endDate startTime endTime timeLabel
       monthlyFee upfrontFee registrationFee annualFee
-      program { id name }
-      location { id name type address city state zipcode }
+      program { id name franchisorId }
+      franchise { id }
+      location {
+        id name type address city state zipcode
+        locationTerritoryOverrides { franchisorId territoryId outOfTerritory }
+      }
       effectiveLocationName isHidePricingOnSearch
       dateCounts { totalActiveDatesCount }
     }
@@ -52,5 +56,21 @@ query orderSearchQuery($input: OrderSearchInput, $paging: PagingInput) {
         lineItemEvent { id code program { id name } }
       }
     }
+  }
+}"""
+
+# Territories: one per brand (franchisorId), each with its list of zip codes.
+FRANCHISE_TERRITORIES = """
+query franchiseTerritories($franchiseId: ID!) {
+  franchiseTerritories(franchiseId: $franchiseId) { id code name franchisorId zipcodes { zipcode } }
+}"""
+
+# defaultOutOfTerritoryMap: {franchisorId: territoryId} that out-of-area locations are booked to.
+FRANCHISE_SETTINGS = """
+query franchise($id: ID!) {
+  franchise(id: $id) {
+    id parentFranchiseId
+    settings { defaultOutOfTerritoryMap }
+    parentFranchise { id settings { defaultOutOfTerritoryMap } }
   }
 }"""

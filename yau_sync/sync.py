@@ -18,8 +18,10 @@ SALES_URL = f"https://docs.google.com/spreadsheets/d/{SALES}"
 
 def load_snapshot(day_dir: Path) -> Snapshot:
     parts = {n: json.loads((day_dir / f"{n}.json").read_text()) for n in ("events", "registrations", "orders")}
+    terr_file = day_dir / "territory.json"  # snapshots before 2026-12-24 don't have it
+    territory = json.loads(terr_file.read_text())["results"] if terr_file.is_file() else {}
     return Snapshot(parts["events"]["taken_at"], parts["events"]["results"],
-                    parts["registrations"]["results"], parts["orders"]["results"])
+                    parts["registrations"]["results"], parts["orders"]["results"], territory)
 
 
 @dataclass
@@ -31,7 +33,7 @@ class Built:
 
 def build(snap: Snapshot, today=None) -> Built:
     from .writer import TabSpec
-    ix = rules.Index.build(snap.events, snap.registrations, snap.orders, today=today)
+    ix = rules.Index.build(snap.events, snap.registrations, snap.orders, today=today, territory=snap.territory)
     pays = rules.payments(ix)
     today = ix.today
     specs = [
@@ -63,12 +65,15 @@ def summary(b: Built) -> tuple[str, str]:
     enrolled = sum(r[4] for r in acc.rows)
     rev90 = sum(r[7] for r in acc.rows)
     prior = sum(r[8] for r in acc.rows)
+    status = rules.ACCOUNTS_HEADERS.index("Territory status")
+    oot = [r[0] for r in acc.rows if r[status] == rules.OUT_OF_TERRITORY]
     hist = next(s for s in b.specs if s.tab == "History")
     week_rev = sum(r[5] for r in hist.rows)
     cancels = sum(r[7] for r in hist.rows)
     week = hist.rows[0][0] if hist.rows else ""
     key = (f"{enrolled} active enrollments; revenue last 90 days ${rev90:,.2f} (prior 90 days ${prior:,.2f}); "
-           f"week ending {week} ${week_rev:,.2f}; {cancels} cancellations that week")
+           f"week ending {week} ${week_rev:,.2f}; {cancels} cancellations that week; "
+           f"OOT venues: {len(oot)}" + (f" ({', '.join(oot)})" if oot else ""))
     return headline, key
 
 

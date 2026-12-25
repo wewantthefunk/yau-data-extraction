@@ -112,9 +112,11 @@ class Index:
     orders: list[dict]
     today: date
     regs_by_account: dict[Any, list[dict]] = field(default_factory=dict)
+    territory: dict = field(default_factory=dict)  # see export.fetch_territory
 
     @classmethod
-    def build(cls, events: list[dict], registrations: list[dict], orders: list[dict], today: date | None = None) -> "Index":
+    def build(cls, events: list[dict], registrations: list[dict], orders: list[dict], today: date | None = None,
+              territory: dict | None = None) -> "Index":
         by_acct: dict[Any, list[dict]] = defaultdict(list)
         for r in registrations:
             by_acct[(r.get("account") or {}).get("id")].append(r)
@@ -125,6 +127,7 @@ class Index:
             orders=orders,
             today=today or today_et(),
             regs_by_account=dict(by_acct),
+            territory=territory or {},
         )
 
     def event_of(self, reg: dict) -> dict:
@@ -262,9 +265,56 @@ def short_class(ev: dict) -> str:
     return f"{program(ev)}, {days}{t} (ages {ages}) [{ev['id']}]"
 
 
+# --------------------------------------------------------------------------- territory
+IN_TERRITORY = "In territory"
+OUT_OF_TERRITORY = "Out of territory (OOT)"
+UNKNOWN_TERRITORY = "Unknown"
+
+
+def territory_status(ix: Index, ev: dict) -> tuple[str, str]:
+    """(status, reason) of one class, by the same steps the YAU admin uses (read 2026-12-24).
+
+    YAU keeps territory per location AND brand (franchisorId), so two classes at one venue can differ:
+    1. a mark set by hand on the location for the class's brand wins, in or out;
+    2. else the location is in if its zip code is on the brand's territory list;
+    3. else it is out if the franchise has a default territory to book such locations to;
+    4. else YAU has no status for it.
+    """
+    loc = ev.get("location") or {}
+    fid = str((ev.get("program") or {}).get("franchisorId"))
+    zipc = str(loc.get("zipcode") or "")
+    terrs = {str(t["id"]): t for t in ix.territory.get("territories") or [] if str(t.get("franchisorId")) == fid}
+    mark = next((o for o in loc.get("locationTerritoryOverrides") or [] if str(o.get("franchisorId")) == fid), None)
+    if mark and str(mark.get("territoryId")) in terrs:
+        return (OUT_OF_TERRITORY if mark.get("outOfTerritory") else IN_TERRITORY), "marked in YAU"
+    if zipc and any(zipc == str(z) for t in terrs.values() for z in t.get("zipcodes") or []):
+        return IN_TERRITORY, f"zip {zipc} is in the territory"
+    if loc and str((ix.territory.get("defaults") or {}).get(fid)) in terrs:
+        return OUT_OF_TERRITORY, f"automatic: zip {zipc or '(none)'} is not in the territory"
+    return UNKNOWN_TERRITORY, "no territory status in YAU"
+
+
+def venue_territory(ix: Index) -> dict[str, tuple[str, str]]:
+    """Venue -> (status, note). Uses its active classes, or its past ones if none are active.
+    Any OOT class makes the venue OOT. The note gives the reason per brand, and says when classes disagree."""
+    by_venue: dict[str, list[dict]] = defaultdict(list)
+    for ev in ix.events.values():
+        by_venue[venue(ev)].append(ev)
+    out = {}
+    for v, evs in by_venue.items():
+        evs = [e for e in evs if e.get("status") == "Active"] or evs
+        found = sorted({(brand(program(e)), *territory_status(ix, e)) for e in evs})
+        statuses = {s for _, s, _ in found}
+        status = OUT_OF_TERRITORY if OUT_OF_TERRITORY in statuses else \
+            IN_TERRITORY if statuses == {IN_TERRITORY} else UNKNOWN_TERRITORY
+        note = "" if status == IN_TERRITORY else "; ".join(f"{b}: {s} - {why}" for b, s, why in found)
+        out[v] = (status, ("Classes disagree. " if len(statuses) > 1 else "") + note)
+    return out
+
+
 # --------------------------------------------------------------------------- tabs
 CLASSES_HEADERS = ["Class ID", "Venue", "Brand", "Program", "Day(s)", "Time", "Ages", "Start date",
-                   "End date", "Price", "Enrolled", "Capacity", "% full", "Flag"]
+                   "End date", "Price", "Enrolled", "Capacity", "% full", "Flag", "Territory status"]
 
 
 def classes_rows(ix: Index) -> list[list]:
@@ -274,7 +324,7 @@ def classes_rows(ix: Index) -> list[list]:
         rows.append([ev["id"], venue(ev), brand(program(ev)), program(ev), days_label(ev.get("weekdays")),
                      time_label(ev), ages_label(ev), start.strftime("%m/%d/%Y") if start else "",
                      end.strftime("%m/%d/%Y") if end else "", price_short(ev), enrolled(ev),
-                     ev.get("capacity") or "", pct_full(ev), class_flag(ev)])
+                     ev.get("capacity") or "", pct_full(ev), class_flag(ev), territory_status(ix, ev)[0]])
     return rows
 
 
@@ -426,7 +476,9 @@ def weekly_revenue_rows(ix: Index, pays: list[Payment] | None = None) -> list[li
 
 # ---- venues -----------------------------------------------------------------
 ACCOUNTS_HEADERS = ["Venue", "Type", "Brands", "Programs", "Active enrollments", "Capacity", "% full",
-                    "Revenue last 90 days", "Revenue prior 90 days", "Trend", "Main contact", "Last updated"]
+                    "Revenue last 90 days", "Revenue prior 90 days", "Trend", "Main contact", "Last updated",
+                    # Agents read A:L by position: only ever add columns after these.
+                    "Territory status", "Territory note"]
 
 
 def trend(now: float, before: float) -> str:
@@ -453,6 +505,7 @@ def accounts_rows(ix: Index, pays: list[Payment] | None = None) -> list[list]:
     last = revenue_by_venue(pays, t - timedelta(days=REVENUE_WINDOW_DAYS), t)
     prior = revenue_by_venue(pays, t - timedelta(days=2 * REVENUE_WINDOW_DAYS), t - timedelta(days=REVENUE_WINDOW_DAYS + 1))
     stats = venue_stats(ix)
+    territory = venue_territory(ix)
     venues = set(stats) | {v for v, amt in last.items() if amt} | {v for v, amt in prior.items() if amt}
     rows = []
     for v in sorted(venues):
@@ -460,7 +513,8 @@ def accounts_rows(ix: Index, pays: list[Payment] | None = None) -> list[list]:
         cap = sum(s["caps"]) if s["caps"] and all(s["caps"]) else ""
         a, b = round(last.get(v, 0.0), 2), round(prior.get(v, 0.0), 2)
         rows.append([v, "", ", ".join(sorted(s["brands"])), ", ".join(sorted(s["programs"])), s["enrolled"], cap,
-                     round(100 * s["enrolled"] / cap) if cap else "", a, b, trend(a, b), "", iso(t)])
+                     round(100 * s["enrolled"] / cap) if cap else "", a, b, trend(a, b), "", iso(t),
+                     *territory.get(v, (UNKNOWN_TERRITORY, "no classes found"))])
     return rows
 
 

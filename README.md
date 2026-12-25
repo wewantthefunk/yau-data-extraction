@@ -34,8 +34,13 @@ Moving to another computer: see `deploy/NEW-SERVER.md`.
 
 All report rules live in `yau_sync/rules.py` (fixed rules, no AI). Owner columns are kept across runs: Accounts (Type, Main contact), Retention (Reason, Outreach status), Abandoned Carts (Outreach status, Last reminder sent, Reminder history), Class Schedule (Setting, Who can enroll, Notes). History and Weekly Revenue replace only the current week's rows.
 
-```bash
-```
+**Territory status** (Accounts column M, Classes column O) follows the YAU admin's own steps, per location and brand:
+1. A mark set by hand on the location for that brand wins, in or out.
+2. Otherwise it is in if the zip code is on the brand's territory list.
+3. Otherwise it is "Out of territory (OOT)" if the franchise has a default territory for such locations.
+4. Otherwise "Unknown".
+
+A venue is OOT if any of its active classes is (past classes are used if none are active). Accounts column N, "Territory note", gives the reason and says when classes disagree. Agents read Accounts A:L by position, so only add columns after them.
 
 Credentials come from `.env` (passed in by Compose). The Google service account key goes in `data/google-service-account.json` (chmod 600); the project needs the Sheets API and the Drive API enabled. Tokens live in `./data/tokens.json` (mounted at `/data`, permissions 600). The container runs as uid 1000. Never commit `.env` or `data/`.
 

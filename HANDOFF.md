@@ -40,6 +40,11 @@ The admin queries ask for far more fields than we need. Write minimal queries yo
 - `yau export` works live: classes (`franchiseEvents`, input `classType:["class"]`), registrations (`registrationSearch`, filter key `status: [..]`), orders (`orderSearch`, date filter `dateFrom`/`dateTo`). Child = `participant { firstName birthdate }`. ~7 s for everything.
 - Still unexplored: Notifications History (reminder history), Dashboard Revenue YTD (`dashboardQuery` → `revenueCumulativeByMonthYear.primaryMonth.grossRevenueYTD` looks right).
 
+### Territory status (2026-12-24)
+- Introspection is off. The fields came from the admin page's own queries: `location.locationTerritoryOverrides { franchisorId territoryId outOfTerritory }` (the owners' marks, one per brand; also available inside `franchiseEvents`), `franchiseTerritories(franchiseId)` (zip lists) and `franchise.settings.defaultOutOfTerritoryMap`. Brands: franchisorId 1 = Amazing Athletes, 16 = Little Medical School.
+- `location.locationTerritories.outOfTerritory` and `location.territoryId` are not usable: Beth Tfiloh shows false and null there while marked OOT.
+- YAU sets `outOfTerritory` on order lines automatically for unmarked venues outside the zip list, so those count as OOT too.
+
 ### Google access (2026-12-22)
 - Service account `yau-service-account@yau-sheets.iam.gserviceaccount.com`, key in `data/google-service-account.json`. Sheets + Drive APIs enabled. `yau sheets-check` confirms edit access and tabs on all four spreadsheets.
 

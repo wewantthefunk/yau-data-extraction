@@ -13,7 +13,8 @@ YAU data is now exported automatically by **yau-sync**, a scheduled job on the h
 | What | Spreadsheet | Tab |
 |---|---|---|
 | Venues, revenue trend | Sales Data - YAU Export (`1_gSQ6ksN3TxDkKnRmH8Dmm4z2a-VJC9SCM0OQ-Wn8Tk`) | Accounts |
-| Active classes, enrollment | Sales Data - YAU Export | Classes |
+| Venue in or out of territory (OOT) | Sales Data - YAU Export | Accounts, column M "Territory status"; the reason is in column N "Territory note" |
+| Active classes, enrollment | Sales Data - YAU Export | Classes (column O "Territory status" is per class) |
 | Cancellations, withdrawals, failed payments, unpaid invoices (last 45 days) | Sales Data - YAU Export | Retention |
 | Children aging out of their class | Sales Data - YAU Export | Move-ups |
 | Unfinished registrations, with a recommended next step | Sales Data - YAU Export | Abandoned Carts |
